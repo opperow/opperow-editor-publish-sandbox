@@ -1,0 +1,40 @@
+name: Sandbox publishing checks
+
+on:
+  push:
+    branches: [opperow-editor-beta]
+  pull_request:
+    branches: [opperow-editor-beta]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+jobs:
+  site:
+    name: Sandbox site check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out the tested revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Restrict pull requests to the reviewed page
+        if: github.event_name == 'pull_request'
+        run: test "$(git diff --name-only HEAD^1 HEAD)" = 'site/index.html'
+      - name: Check and build the static sample
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { lstatSync, readFileSync } from 'node:fs';
+          assert.ok(lstatSync('site/index.html').isFile(), 'Expected a regular HTML file');
+          const bytes = readFileSync('site/index.html');
+          assert.ok(bytes.length > 0 && bytes.length <= 16_384, 'Expected one page under 16 KB');
+          const html = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+          assert.ok(html.startsWith('<!doctype html>') && html.includes('<main>') && html.includes('</html>'), 'Expected the synthetic HTML page');
+          assert.doesNotMatch(html, /<script\b/i, 'Keep this sandbox static');
+          JS
+          install -m 0644 site/index.html "$RUNNER_TEMP/opperow-sandbox-index.html"
+          cmp site/index.html "$RUNNER_TEMP/opperow-sandbox-index.html"
